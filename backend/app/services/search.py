@@ -15,15 +15,18 @@ RRF_K = 60
 def _resolve_fallback_thumbnail(doc: dict) -> str | None:
     fn = doc.get("filename")
     if not fn:
-        return None
+        return doc.get("local_thumbnail")
     stem = Path(fn).stem
     downloads_dir = Path(__file__).resolve().parent.parent.parent / "downloads"
+    local_thumb = downloads_dir / f"{stem}_thumb.jpg"
+    if local_thumb.is_file():
+        return f"/downloads/{local_thumb.name}"
     frames_dir = downloads_dir / f"{stem}_frames"
     if frames_dir.exists():
         first_frame = next(frames_dir.glob("*.jpg"), None)
         if first_frame:
             return f"/downloads/{stem}_frames/{first_frame.name}"
-    return None
+    return doc.get("local_thumbnail")
 
 
 def search_text(query: str, top_k: int) -> list[dict]:
@@ -225,6 +228,7 @@ def search_reels(query: str, limit: int = 10, min_visual_score: float = MIN_VISU
             "duration": doc.get("duration"),
             "uploader": doc.get("uploader"),
             "status": doc.get("status"),
+            "collection": doc.get("collection") or "General",
             "score": round((e["rrf"] / max_possible_rrf) * 100),
             "visual_score": e["visual_score"],
             "matched_on": matched_on,
@@ -247,6 +251,7 @@ def list_reels(limit: int = 50, skip: int = 0) -> list[dict]:
             "duration": d.get("duration"),
             "uploader": d.get("uploader"),
             "status": d.get("status"),
+            "collection": d.get("collection") or "General",
             "created_at": d["created_at"].isoformat() if d.get("created_at") else None,
         }
         for d in cursor

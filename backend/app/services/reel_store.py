@@ -117,7 +117,13 @@ def get_reel_details(reel_id: str) -> dict | None:
     if audio_path_str and Path(audio_path_str).is_file():
         has_audio_file = True
 
-    fallback_thumbnail = visual_frames[0].get("frame_url") if visual_frames else None
+    fallback_thumbnail = None
+    if video_path_str:
+        thumb_file = downloads_dir / f"{Path(video_path_str).stem}_thumb.jpg"
+        if thumb_file.is_file():
+            fallback_thumbnail = f"/downloads/{thumb_file.name}"
+    if not fallback_thumbnail and visual_frames:
+        fallback_thumbnail = visual_frames[0].get("frame_url")
 
     return {
         "id": reel_id_str,
@@ -131,6 +137,7 @@ def get_reel_details(reel_id: str) -> dict | None:
         "status": doc.get("status") or "completed",
         "duration": doc.get("duration"),
         "uploader": doc.get("uploader"),
+        "collection": doc.get("collection") or "General",
         "created_at": doc["created_at"].isoformat() if doc.get("created_at") else None,
         "video_url": video_url,
         "visual_frames": visual_frames,
@@ -205,6 +212,15 @@ def delete_reel_by_id(reel_id: str) -> dict:
                 deleted_files.append(str(vpath))
             except Exception as e:
                 print(f"Error removing video file {vpath}: {e}")
+
+        # Check for <stem>_thumb.jpg
+        thumb_file = vpath.parent / f"{vpath.stem}_thumb.jpg"
+        if thumb_file.is_file():
+            try:
+                thumb_file.unlink(missing_ok=True)
+                deleted_files.append(str(thumb_file))
+            except Exception as e:
+                print(f"Error removing thumbnail file {thumb_file}: {e}")
 
         # Check for <stem>_frames directory
         frames_dir = vpath.parent / f"{vpath.stem}_frames"

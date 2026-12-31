@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from app.graph.state import ReelState
 
@@ -167,6 +168,14 @@ async def finalize_processing_node(state: ReelState) -> dict:
         update_fields["transcript"] = ""
 
     await asyncio.to_thread(update_reel, video_id, update_fields)
+
+    # Clean up temporary extracted audio file once transcription & indexing are complete
+    audio_path_str = state.get("audio_path")
+    if audio_path_str:
+        try:
+            Path(audio_path_str).unlink(missing_ok=True)
+        except Exception as e:
+            print(f"Warning: could not delete audio file {audio_path_str}: {e}")
 
     return {
         "summary": summary,

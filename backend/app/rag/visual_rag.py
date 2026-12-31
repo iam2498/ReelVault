@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 
 import chromadb
 
@@ -65,6 +66,23 @@ def store_visual_frames(
             documents=documents,
             metadatas=metadatas,
         )
+
+        # Clean up extracted frame images from disk only after ChromaDB upsert succeeds
+        frame_dirs = set()
+        for frame_path in frame_paths:
+            fp = Path(frame_path)
+            frame_dirs.add(fp.parent)
+            try:
+                fp.unlink(missing_ok=True)
+            except Exception as e:
+                print(f"Warning: could not delete frame {fp}: {e}")
+
+        for fdir in frame_dirs:
+            if fdir.is_dir() and fdir.name.endswith("_frames"):
+                try:
+                    shutil.rmtree(fdir, ignore_errors=True)
+                except Exception as e:
+                    print(f"Warning: could not remove frame directory {fdir}: {e}")
 
     return len(ids)
 

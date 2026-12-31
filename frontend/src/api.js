@@ -59,3 +59,18 @@ export async function fetchReelDetails(id) {
   }
   return res.json();
 }
+
+export async function updateReelCollection(id, collection) {
+  const res = await fetch(`${API_BASE}/reels/${id}/collection`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ collection }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || `Failed to update collection (${res.status})`);
+  }
+  return res.json();
+}

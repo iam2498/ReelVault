@@ -1,14 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { getCollectionTagStyle, formatDate, formatDuration } from '../utils';
 import { fetchReelDetails } from '../api';
+import CollectionPicker from './CollectionPicker';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
-export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
+export default function ReelDetailModal({
+  isOpen,
+  reel,
+  onClose,
+  onDelete,
+  collections = [],
+  onAssignCollection,
+}) {
   const [details, setDetails] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [activeTab, setActiveTab] = useState('summary'); // 'summary' | 'transcript' | 'visual'
+  const [activeTab, setActiveTab] = useState('summary'); // 'summary' | 'transcript'
   const [posterFallback, setPosterFallback] = useState(false);
 
   useEffect(() => {
@@ -66,7 +74,7 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
   const summary = current.summary || reel.summary || 'Summary will appear after processing.';
   const transcript = current.transcript || '';
   const language = current.language || 'en';
-  const visualFrames = current.visual_frames || [];
+  const visualFramesCount = current.visual_frames_count || (current.visual_frames || []).length || 0;
   const videoUrl = current.video_url ? `${API_BASE}${current.video_url}` : null;
   const originalUrl = current.reel_url || reel.reel_url || '#';
   const fallbackThumb = current.fallback_thumbnail
@@ -91,11 +99,19 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAEAEA] bg-white sticky top-0 z-20">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <span className={`text-[11px] font-medium px-2.5 py-1 rounded-md border shrink-0 ${tagStyle}`}>
-              {collectionName}
-            </span>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAEAEA] bg-white sticky top-0 z-20 rounded-t-3xl">
+          <div className="flex items-center gap-3">
+            {onAssignCollection ? (
+              <CollectionPicker
+                value={collectionName}
+                collections={collections}
+                onChange={(col) => onAssignCollection(current, col)}
+              />
+            ) : (
+              <span className={`text-[11px] font-medium px-2.5 py-1 rounded-md border shrink-0 ${tagStyle}`}>
+                {collectionName}
+              </span>
+            )}
             <span className="text-xs text-zinc-400 shrink-0">{formattedDate}</span>
             {uploader ? (
               <span className="text-xs font-mono text-zinc-500 truncate hidden sm:inline">
@@ -218,10 +234,10 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
                   <span className="font-medium text-zinc-800 uppercase">{language}</span>
                 </div>
 
-                {visualFrames.length > 0 ? (
+                {visualFramesCount > 0 ? (
                   <div className="flex items-center justify-between">
-                    <span className="text-zinc-400">Indexed Frames</span>
-                    <span className="font-medium text-zinc-800">{visualFrames.length} scenes</span>
+                    <span className="text-zinc-400">Indexed Scenes</span>
+                    <span className="font-medium text-zinc-800">{visualFramesCount} scenes</span>
                   </div>
                 ) : null}
 
@@ -272,17 +288,6 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
                 >
                   Speech Transcript
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('visual')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                    activeTab === 'visual'
-                      ? 'bg-zinc-900 text-white'
-                      : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
-                  }`}
-                >
-                  Visual Frames ({visualFrames.length})
-                </button>
               </div>
 
               {/* Tab 1: AI Summary */}
@@ -323,8 +328,8 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
                       <li>
                         Computer Vision:{' '}
                         <strong className="text-zinc-800">
-                          {visualFrames.length > 0
-                            ? `${visualFrames.length} frames indexed with SigLIP 2`
+                          {visualFramesCount > 0
+                            ? `${visualFramesCount} scenes indexed with SigLIP 2`
                             : 'Standard indexing'}
                         </strong>
                       </li>
@@ -373,55 +378,6 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
                       <p className="text-[11px] text-zinc-400 mt-0.5">
                         This reel only contained music, background audio, or no spoken words.
                       </p>
-                    </div>
-                  )}
-                </div>
-              ) : null}
-
-              {/* Tab 3: Visual Frames & Timeline */}
-              {activeTab === 'visual' ? (
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between text-xs text-zinc-500">
-                    <span>Extracted Visual Frames (SigLIP 2)</span>
-                    <span>{visualFrames.length} total frames</span>
-                  </div>
-
-                  {visualFrames.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-96 overflow-y-auto pr-1">
-                      {visualFrames.map((frame, idx) => {
-                        const frameImg = frame.frame_url ? `${API_BASE}${frame.frame_url}` : null;
-                        const ts = Number.isFinite(frame.timestamp) ? frame.timestamp : 0;
-                        const frameTime = `${Math.floor(ts / 60)}:${(ts % 60)
-                          .toString()
-                          .padStart(2, '0')}`;
-
-                        return (
-                          <div
-                            key={idx}
-                            className="relative aspect-[9/12] rounded-2xl overflow-hidden bg-zinc-100 border border-[#EAEAEA] hover:border-zinc-300 transition-colors"
-                          >
-                            {frameImg ? (
-                              <img
-                                src={frameImg}
-                                alt={`Frame at ${frameTime}`}
-                                className="w-full h-full object-cover"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center font-mono text-xs text-zinc-500">
-                                {frameTime}
-                              </div>
-                            )}
-                            <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-black/70 text-white">
-                              {frameTime}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="p-8 text-center bg-zinc-50 rounded-2xl border border-[#EAEAEA]">
-                      <p className="text-xs text-zinc-500">No extracted visual frames found for this reel.</p>
                     </div>
                   )}
                 </div>

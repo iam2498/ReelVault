@@ -2,6 +2,8 @@ import asyncio
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 
+from pydantic import BaseModel, Field
+
 from app.graph.workflow import reel_graph, pipeline_graph
 from app.rag.rag import retrieve_chunks
 from app.schemas.model import SearchRequest
@@ -141,6 +143,31 @@ async def get_reel(reel_id: str):
     except Exception as e:
         print("Get reel details error:", repr(e))
         raise HTTPException(status_code=500, detail=f"Failed to fetch reel details: {e}") from e
+
+
+class CollectionUpdateRequest(BaseModel):
+    collection: str = Field(..., min_length=1, max_length=50)
+
+
+@router.patch("/{reel_id}/collection")
+async def update_reel_collection(reel_id: str, request: CollectionUpdateRequest):
+    """Assign or move a specific reel to a collection."""
+    try:
+        col_name = request.collection.strip()
+        if not col_name:
+            raise HTTPException(status_code=400, detail="Collection name cannot be empty")
+        details = await asyncio.to_thread(get_reel_details, reel_id)
+        if not details:
+            raise HTTPException(status_code=404, detail="Reel not found")
+        await asyncio.to_thread(update_reel, reel_id, {"collection": col_name})
+        return {"status": "success", "id": reel_id, "collection": col_name}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        print("Update collection error:", repr(e))
+        raise HTTPException(status_code=500, detail=f"Failed to update collection: {e}") from e
 
 
 @router.delete("/{reel_id}")

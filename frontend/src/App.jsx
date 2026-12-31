@@ -6,7 +6,7 @@ import ReelGrid from './components/ReelGrid';
 import DeleteConfirmModal from './components/DeleteConfirmModal';
 import ReelDetailModal from './components/ReelDetailModal';
 import Footer from './components/Footer';
-import { fetchLibrary, processReel, searchReels, deleteReel } from './api';
+import { fetchLibrary, processReel, searchReels, deleteReel, updateReelCollection } from './api';
 import {
   DEFAULT_COLLECTIONS,
   loadStoredCollections,
@@ -19,7 +19,7 @@ export default function App() {
   const [libraryReels, setLibraryReels] = useState([]);
   const [searchResults, setSearchResults] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [toast, setToast] = useState(null);
   const [toastTimer, setToastTimer] = useState(null);
 
@@ -43,10 +43,25 @@ export default function App() {
   const selectedReelRef = useRef(null);
   selectedReelRef.current = selectedReel;
 
-  // All collections combined
+  // All collections combined (defaults + custom + any persisted in MongoDB)
   const allCollections = useMemo(() => {
-    return [...DEFAULT_COLLECTIONS, ...customCollections];
-  }, [customCollections]);
+    const seen = new Set(DEFAULT_COLLECTIONS.map((c) => c.toLowerCase()));
+    const combined = [...DEFAULT_COLLECTIONS];
+    for (const col of customCollections) {
+      if (col && !seen.has(col.toLowerCase()) && col.toLowerCase() !== 'general') {
+        seen.add(col.toLowerCase());
+        combined.push(col);
+      }
+    }
+    for (const reel of libraryReels) {
+      const col = reel.collection;
+      if (col && !seen.has(col.toLowerCase()) && col.toLowerCase() !== 'general') {
+        seen.add(col.toLowerCase());
+        combined.push(col);
+      }
+    }
+    return combined;
+  }, [customCollections, libraryReels]);
 
   // Load Library on initial mount
   const loadLibrary = useCallback(async () => {
@@ -171,9 +186,9 @@ export default function App() {
     };
   }, [searchQuery]);
 
-  // Handle Save Reel
-  const handleSaveReel = async (url, onSuccess) => {
-    setIsSaving(true);
+  // Handle Save Reel (non-blocking: input clears immediately while fetch runs in background)
+  const handleSaveReel = async (url) => {
+    setPendingCount((c) => c + 1);
     try {
       const data = await processReel(url);
       const newId = data.video_id || data.id;
@@ -185,9 +200,11 @@ export default function App() {
           saveStoredReelCollections(updated);
           return updated;
         });
+        updateReelCollection(newId, activeCollection).catch((err) =>
+          console.error('Failed to persist collection on save:', err)
+        );
       }
 
-      onSuccess();
       showToast(
         'success',
         data.status === 'completed'
@@ -202,7 +219,7 @@ export default function App() {
         err.message || 'Could not save this reel. Please check the link and try again.'
       );
     } finally {
-      setIsSaving(false);
+      setPendingCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -263,6 +280,43 @@ export default function App() {
     }
   };
 
+  // Handle Assign Collection to a specific reel
+  const handleAssignCollection = async (reel, collectionName) => {
+    const targetId = reel.id || reel._id;
+    if (!targetId || !collectionName) return;
+
+    // Optimistic update across library, search results, modal, and localStorage
+    setLibraryReels((prev) =>
+      prev.map((r) => ((r.id || r._id) === targetId ? { ...r, collection: collectionName } : r))
+    );
+    setSearchResults((prev) =>
+      prev
+        ? prev.map((r) => ((r.id || r._id) === targetId ? { ...r, collection: collectionName } : r))
+        : null
+    );
+    setSelectedReel((prev) =>
+      prev && (prev.id || prev._id) === targetId ? { ...prev, collection: collectionName } : prev
+    );
+    setReelCollectionsMap((prev) => {
+      const updated = { ...prev };
+      if (collectionName.toLowerCase() === 'general') {
+        delete updated[targetId];
+      } else {
+        updated[targetId] = collectionName;
+      }
+      saveStoredReelCollections(updated);
+      return updated;
+    });
+
+    try {
+      await updateReelCollection(targetId, collectionName);
+      showToast('success', `Moved to "${collectionName}"`);
+    } catch (err) {
+      console.error('Failed to update collection:', err);
+      showToast('error', err.message || 'Could not update collection.');
+    }
+  };
+
   // Handle Create Collection
   const handleCreateCollection = (name) => {
     if (!name) return;
@@ -316,7 +370,7 @@ export default function App() {
       <main className="flex-1 max-w-[1100px] w-full mx-auto px-6 py-10 flex flex-col gap-10">
         <AddReelForm
           onSave={handleSaveReel}
-          isSaving={isSaving}
+          pendingCount={pendingCount}
           toast={toast}
         />
 
@@ -335,6 +389,8 @@ export default function App() {
           isLoading={isLoading}
           onReelClick={handleSelectReel}
           onDelete={handleRequestDelete}
+          collections={allCollections}
+          onAssignCollection={handleAssignCollection}
         />
       </main>
 
@@ -344,6 +400,8 @@ export default function App() {
         reel={selectedReel}
         onClose={() => setSelectedReel(null)}
         onDelete={handleRequestDelete}
+        collections={allCollections}
+        onAssignCollection={handleAssignCollection}
       />
 
       {/* Delete Confirmation Modal */}

@@ -21,7 +21,14 @@ function SkeletonCard() {
   );
 }
 
-export default function ReelGrid({ reels, isLoading, onReelClick, onDelete }) {
+export default function ReelGrid({
+  reels,
+  isLoading,
+  onReelClick,
+  onDelete,
+  collections = [],
+  onAssignCollection,
+}) {
   if (isLoading) {
     return (
       <section>
@@ -51,6 +58,8 @@ export default function ReelGrid({ reels, isLoading, onReelClick, onDelete }) {
             reel={reel}
             onClick={onReelClick}
             onDelete={onDelete}
+            collections={collections}
+            onAssignCollection={onAssignCollection}
           />
         ))}
       </div>

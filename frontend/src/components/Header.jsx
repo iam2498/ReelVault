@@ -3,11 +3,11 @@ import SearchBar from './SearchBar';
 
 export default function Header({ searchQuery, onSearchChange, onSearchClear, isSearching }) {
   return (
-    <header className="sticky top-0 z-30 bg-[#FAFAFA]/90 backdrop-blur-md border-b border-[#EAEAEA]">
+    <header className="sticky top-0 z-30 bg-white/75 backdrop-blur-xl border-b border-zinc-200/70">
       <div className="max-w-[1100px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
         {/* Logo */}
         <a className="flex items-center gap-2.5 group cursor-pointer" href="#">
-          <div className="w-8 h-8 rounded-xl ig-gradient flex items-center justify-center text-white shadow-sm shadow-orange-500/20 group-hover:scale-105 transition-transform duration-150">
+          <div className="w-8 h-8 rounded-xl ig-gradient flex items-center justify-center text-white shadow-md shadow-rose-500/20 group-hover:scale-105 group-hover:shadow-rose-500/30 transition-all duration-150">
             {/* Film Reel / Bookmark Icon */}
             <svg
               className="w-4 h-4 text-white"

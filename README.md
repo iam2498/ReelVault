@@ -40,10 +40,10 @@ Inspect any archived reel with an embedded video player, metadata tags, and thre
 
 ---
 
-### 3. Visual Frame Timeline
-Key video scenes extracted via FFmpeg and embedded locally with **SigLIP 2** (`google/siglip2-base-patch16-224`) for direct image-to-text semantic search.
+### 3. Custom Collection Picker & Organization
+Organize reels into preset or custom collections (`Coding`, `Fitness`, `Recipes`, `Startup`, or your own) directly from any card or modal using a floating portal-based picker.
 
-![Visual Scene Frames](docs/screenshots/visual_frames.png)
+![Collection Picker](docs/screenshots/collection_picker.png)
 
 ---
 
@@ -71,8 +71,11 @@ Search your library naturally by meaning, spoken topics, or visual descriptions 
 * 📝 **AI Transcript Summarization**  
   Generates concise 2-sentence summaries for reels with speech using Google Gemini LLM (silent reels are labeled `"No speech detected in this reel."` and still visually indexed).
 
-* 🗂️ **Collections & Organization**  
-  Filter reels by preset categories (*Coding, Fitness, Recipes, Startup*) or create custom user collections with instant client-side persistence.
+* 🗂️ **Collections & Persistence**  
+  Filter reels by preset categories (*Coding, Fitness, Recipes, Startup*) or create custom collections, and move any reel between collections via `CollectionPicker` (persisted in MongoDB & `localStorage`).
+
+* 🧹 **Zero-Bloat Automatic Storage Cleanup**  
+  Lightweight local thumbnails (`*_thumb.jpg`) are saved permanently so expired CDN links never break the UI, while temporary extracted frames and `.wav` audio files are automatically deleted once ChromaDB & MongoDB indexing completes.
 
 * 🗑️ **Safe Cascading Deletion**  
   Deleting a reel completely removes its MongoDB record, ChromaDB vector embeddings, downloaded MP4, audio files, and extracted frame images—leaving other reels unaffected.
@@ -166,7 +169,8 @@ ReelVault/
 │   ├── public/                        # Static assets
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── AddReelForm.jsx        # Reel link input & submission
+│   │   │   ├── AddReelForm.jsx        # Non-blocking reel link input & background indicator
+│   │   │   ├── CollectionPicker.jsx   # Portal-based custom collection dropdown
 │   │   │   ├── CollectionsBar.jsx     # Category pills & collection modal
 │   │   │   ├── DeleteConfirmModal.jsx # Delete confirmation dialog
 │   │   │   ├── EmptyState.jsx         # Empty library illustration
@@ -190,8 +194,8 @@ ReelVault/
 ├── docs/
 │   └── screenshots/                   # Application showcase screenshots
 │       ├── dashboard.png
+│       ├── collection_picker.png
 │       ├── reel_detail_modal.png
-│       ├── visual_frames.png
 │       └── search_filter.png
 │
 ├── .gitignore                         # Project-wide gitignore
@@ -321,8 +325,9 @@ cd ReelVault
 | `GET` | `/reels/library` | Retrieve all saved reels sorted by creation date |
 | `POST` | `/reels/search` | Hybrid RRF search across speech transcripts & SigLIP 2 visuals |
 | `POST` | `/reels/visual-search` | Direct SigLIP 2 visual frame search grouped by reel |
+| `PATCH` | `/reels/{reel_id}/collection` | Assign or move a specific reel to a collection |
 | `DELETE` | `/reels/{video_id}` | Cascading deletion of reel data, vectors, and local media files |
-| `GET` | `/downloads/{filepath}` | Static file serving for video MP4s and extracted frame images |
+| `GET` | `/downloads/{filepath}` | Static file serving for video MP4s and local thumbnails |
 
 ---
 

@@ -25,7 +25,7 @@ export default function CollectionsBar({
           <button
             className={`collection-pill px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 shrink-0 cursor-pointer ${
               activeCollection.toLowerCase() === 'all'
-                ? 'active bg-zinc-900 text-white'
+                ? 'active bg-zinc-900 text-white shadow-sm shadow-zinc-900/15'
                 : 'bg-white border border-[#EAEAEA] text-zinc-600 hover:text-zinc-900 hover:border-zinc-300'
             }`}
             data-collection="all"
@@ -43,7 +43,7 @@ export default function CollectionsBar({
                 key={col}
                 className={`collection-pill px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 shrink-0 cursor-pointer ${
                   isActive
-                    ? 'active bg-zinc-900 text-white'
+                    ? 'active bg-zinc-900 text-white shadow-sm shadow-zinc-900/15'
                     : 'bg-white border border-[#EAEAEA] text-zinc-600 hover:text-zinc-900 hover:border-zinc-300'
                 }`}
                 data-collection={col.toLowerCase()}
