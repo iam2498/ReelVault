@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.routes import process
 from app.rag.rag import get_embedding_model
+from app.services.visual_embeddings import get_siglip2
 
 
 app = FastAPI(
@@ -60,5 +61,6 @@ async def health_check():
 
 @app.on_event("startup")
 def warm_up_search_model():
-    """Pre-load the local SentenceTransformer in a background thread so first search is instant."""
+    """Pre-load local embedding models in background threads so first search is instant."""
     threading.Thread(target=get_embedding_model, daemon=True).start()
+    threading.Thread(target=get_siglip2, daemon=True).start()

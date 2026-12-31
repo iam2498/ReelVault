@@ -1,24 +1,15 @@
-import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
-from pathlib import Path
+import os
 import re
+from pathlib import Path
 from bson import ObjectId
 
 from app.database.db import reels_collection
 from app.rag.rag import retrieve_chunks
-from app.rag.visual_rag import search_visual, visual_collection
-
-TEXT_WEIGHT = 0.55     # speech/transcript semantic match
-VISUAL_WEIGHT = 0.35   # visual vector match
-KEYWORD_WEIGHT = 0.70  # direct keyword match across title, uploader, summary, transcript, visual notes
+from app.rag.visual_rag import search_visual
 
 MIN_TEXT_SIMILARITY = 0.25
-MIN_VISUAL_SIMILARITY = 0.42
-VISUAL_SEARCH_TIMEOUT_SEC = 2.0
-VISUAL_COOLDOWN_SEC = 60.0
-
-_visual_executor = ThreadPoolExecutor(max_workers=1)
-_visual_cooldown_until = 0.0
+MIN_VISUAL_SCORE = float(os.getenv("MIN_VISUAL_SCORE", "0.08"))
+RRF_K = 60
 
 
 def _resolve_fallback_thumbnail(doc: dict) -> str | None:
@@ -36,7 +27,7 @@ def _resolve_fallback_thumbnail(doc: dict) -> str | None:
 
 
 def search_text(query: str, top_k: int) -> list[dict]:
-    """Wraps retrieve_chunks from rag.py into a simple common format."""
+    """Wraps retrieve_chunks from rag.py into a common format."""
     raw = retrieve_chunks(query, top_k)
     items = []
 
@@ -81,25 +72,8 @@ def search_text(query: str, top_k: int) -> list[dict]:
     return hits
 
 
-def _search_visual_safe(query: str, top_k: int) -> list[dict]:
-    """Run visual vector search with a strict timeout and cooldown so UI search never hangs."""
-    global _visual_cooldown_until
-    now = time.monotonic()
-    if now < _visual_cooldown_until:
-        return []
-
-    future = _visual_executor.submit(search_visual, query, top_k)
-    try:
-        hits = future.result(timeout=VISUAL_SEARCH_TIMEOUT_SEC)
-        return [h for h in hits if h.get("similarity", 0) >= MIN_VISUAL_SIMILARITY]
-    except (FuturesTimeoutError, Exception) as e:
-        _visual_cooldown_until = time.monotonic() + VISUAL_COOLDOWN_SEC
-        print("Visual search skipped/timed out (cooldown 60s):", repr(e))
-        return []
-
-
 def _keyword_search(query: str) -> dict[str, dict]:
-    """Fast local keyword match across MongoDB fields and ChromaDB visual frame metadata."""
+    """Fast local keyword match across MongoDB reel metadata and transcripts."""
     q = query.strip().lower()
     if not q:
         return {}
@@ -110,7 +84,6 @@ def _keyword_search(query: str) -> dict[str, dict]:
 
     matches: dict[str, dict] = {}
 
-    # 1. Search MongoDB reels (title, uploader, summary, transcript)
     for doc in reels_collection.find():
         vid = str(doc["_id"])
         fields = [
@@ -126,7 +99,6 @@ def _keyword_search(query: str) -> dict[str, dict]:
             if not lower_text:
                 continue
             if q in lower_text:
-                # Boost whole-word matches above mid-word substrings (e.g. "art" in "party")
                 is_word = bool(re.search(rf"\b{re.escape(q)}\b", lower_text))
                 best_score = max(best_score, weight if is_word else weight * 0.55)
                 snippet = snippet or text[:180]
@@ -141,101 +113,88 @@ def _keyword_search(query: str) -> dict[str, dict]:
             matches[vid] = {
                 "keyword": best_score,
                 "snippet": snippet,
-                "timestamp": None,
-                "frame_note": None,
             }
-
-    # 2. Search local ChromaDB visual frame descriptions, visible_text, scene, objects
-    try:
-        vis_data = visual_collection.get(include=["documents", "metadatas"])
-        for doc_text, meta in zip(vis_data.get("documents") or [], vis_data.get("metadatas") or []):
-            if not isinstance(meta, dict):
-                continue
-            vid = str(meta.get("video_id") or "")
-            if not vid:
-                continue
-            combined = " ".join([
-                str(doc_text or ""),
-                str(meta.get("scene") or ""),
-                str(meta.get("visible_text") or ""),
-                str(meta.get("objects") or ""),
-                str(meta.get("activities") or ""),
-            ])
-            lower_combined = combined.lower()
-            if not lower_combined or lower_combined.strip() == "frame could not be analyzed.":
-                continue
-
-            vis_kw_score = 0.0
-            if q in lower_combined:
-                vis_kw_score = 0.9
-            else:
-                matched_terms = sum(1 for t in terms if t in lower_combined)
-                if matched_terms > 0:
-                    vis_kw_score = 0.7 * (matched_terms / len(terms))
-
-            if vis_kw_score > 0:
-                entry = matches.setdefault(vid, {
-                    "keyword": 0.0,
-                    "snippet": None,
-                    "timestamp": None,
-                    "frame_note": None,
-                })
-                if vis_kw_score > entry["keyword"]:
-                    entry["keyword"] = vis_kw_score
-                if entry["frame_note"] is None:
-                    entry["timestamp"] = meta.get("timestamp")
-                    entry["frame_note"] = doc_text or meta.get("scene")
-    except Exception as e:
-        print("Visual keyword scan error:", repr(e))
 
     return matches
 
 
-def search_reels(query: str, limit: int = 10) -> list[dict]:
-    pool: dict[str, dict] = {}
+def search_visual_grouped(query: str, limit: int = 10, min_score: float = MIN_VISUAL_SCORE) -> list[dict]:
+    """
+    Query SigLIP 2 frame embeddings, filter by min_score BEFORE ranking/fusion,
+    group by reel (video_id), and rank by best frame score.
+    """
+    frame_hits = search_visual(query, top_k=max(limit * 8, 60), min_score=min_score)
+    best_by_reel: dict[str, dict] = {}
+    for hit in frame_hits:
+        vid = hit["video_id"]
+        prev = best_by_reel.get(vid)
+        if prev is None or hit["similarity"] > prev["similarity"]:
+            best_by_reel[vid] = hit
 
-    def entry(video_id: str) -> dict:
-        return pool.setdefault(video_id, {
-            "text": 0.0, "visual": 0.0, "keyword": 0.0,
-            "snippet": None, "timestamp": None, "frame_note": None,
-        })
+    return sorted(best_by_reel.values(), key=lambda h: h["similarity"], reverse=True)[:limit]
 
-    # 1. Fast keyword & metadata search (always instant)
+
+def search_reels(query: str, limit: int = 10, min_visual_score: float = MIN_VISUAL_SCORE) -> list[dict]:
+    """
+    Hybrid search combining local transcript/keyword search and SigLIP 2 visual frame search
+    via Reciprocal Rank Fusion (RRF), without comparing raw scores across models.
+    MIN_VISUAL_SCORE is applied before RRF so unrelated frames never enter results.
+    """
+    # 1. Text/Speech branch: keyword + MiniLM semantic transcript search
+    text_pool: dict[str, dict] = {}
     for vid, kw in _keyword_search(query).items():
-        e = entry(vid)
-        e["keyword"] = kw["keyword"]
-        if kw.get("snippet"):
-            e["snippet"] = kw["snippet"]
-        if kw.get("frame_note"):
-            e["timestamp"] = kw.get("timestamp")
-            e["frame_note"] = kw["frame_note"]
+        text_pool[vid] = {"score": kw["keyword"], "snippet": kw.get("snippet")}
 
-    # 2. Local semantic speech search (~70ms)
     for hit in search_text(query, limit * 3):
-        e = entry(hit["video_id"])
-        if hit["similarity"] > e["text"]:
-            e["text"] = hit["similarity"]
-            e["snippet"] = e["snippet"] or hit.get("snippet")
+        vid = hit["video_id"]
+        cur = text_pool.get(vid)
+        if cur is None:
+            text_pool[vid] = {"score": hit["similarity"], "snippet": hit.get("snippet")}
+        else:
+            cur["score"] = max(cur["score"], hit["similarity"])
+            cur["snippet"] = cur["snippet"] or hit.get("snippet")
 
-    # 3. Visual vector search (bounded by timeout)
-    for hit in _search_visual_safe(query, limit * 3):
-        e = entry(hit["video_id"])
-        if hit["similarity"] > e["visual"]:
-            e["visual"] = hit["similarity"]
-            e["timestamp"] = hit["timestamp"]
-            e["frame_note"] = hit["description"]
+    text_ranked = sorted(text_pool.items(), key=lambda kv: kv[1]["score"], reverse=True)
 
-    def _total_score(item: dict) -> float:
-        return max(
-            KEYWORD_WEIGHT * item["keyword"],
-            TEXT_WEIGHT * item["text"] + VISUAL_WEIGHT * item["visual"],
-        ) + 0.15 * min(item["keyword"], item["text"] + item["visual"])
+    # 2. Visual branch: SigLIP 2 frames filtered by min_visual_score BEFORE RRF, grouped by reel
+    visual_ranked = search_visual_grouped(query, limit=limit * 3, min_score=min_visual_score)
 
-    ranked = sorted(
-        ((vid, data) for vid, data in pool.items() if _total_score(data) > 0),
-        key=lambda kv: _total_score(kv[1]),
-        reverse=True,
-    )[:limit]
+    # 3. Merge via Reciprocal Rank Fusion (rank-based, model-agnostic)
+    fused: dict[str, dict] = {}
+
+    for rank, (vid, data) in enumerate(text_ranked, start=1):
+        entry = fused.setdefault(vid, {
+            "rrf": 0.0,
+            "has_text": False,
+            "has_visual": False,
+            "snippet": None,
+            "timestamp": None,
+            "visual_score": None,
+        })
+        entry["rrf"] += 1.0 / (RRF_K + rank)
+        entry["has_text"] = True
+        entry["snippet"] = data.get("snippet")
+
+    for rank, hit in enumerate(visual_ranked, start=1):
+        vid = hit["video_id"]
+        entry = fused.setdefault(vid, {
+            "rrf": 0.0,
+            "has_text": False,
+            "has_visual": False,
+            "snippet": None,
+            "timestamp": None,
+            "visual_score": None,
+        })
+        entry["rrf"] += 1.0 / (RRF_K + rank)
+        entry["has_visual"] = True
+        entry["timestamp"] = hit.get("timestamp")
+        entry["visual_score"] = hit.get("similarity")
+
+    if not fused:
+        return []
+
+    ranked = sorted(fused.items(), key=lambda kv: kv[1]["rrf"], reverse=True)[:limit]
+    max_possible_rrf = 2.0 / (RRF_K + 1)
 
     ids = [ObjectId(v) for v, _ in ranked if ObjectId.is_valid(v)]
     docs = {
@@ -247,16 +206,15 @@ def search_reels(query: str, limit: int = 10) -> list[dict]:
     for video_id, e in ranked:
         doc = docs.get(video_id)
         if not doc:
-            continue  # vector exists but the reel was deleted from Mongo
+            continue
 
-        if (e["text"] or e["keyword"]) and (e["visual"] or e["frame_note"]):
+        if e["has_text"] and e["has_visual"]:
             matched_on = "both"
-        elif e["visual"] or e["frame_note"]:
+        elif e["has_visual"]:
             matched_on = "visuals"
         else:
             matched_on = "speech"
 
-        score = min(1.0, _total_score(e))
         results.append({
             "id": video_id,
             "title": doc.get("title"),
@@ -267,11 +225,11 @@ def search_reels(query: str, limit: int = 10) -> list[dict]:
             "duration": doc.get("duration"),
             "uploader": doc.get("uploader"),
             "status": doc.get("status"),
-            "score": round(score * 100),
+            "score": round((e["rrf"] / max_possible_rrf) * 100),
+            "visual_score": e["visual_score"],
             "matched_on": matched_on,
             "snippet": e["snippet"],
             "timestamp": e["timestamp"],
-            "frame_note": e["frame_note"],
         })
     return results
 

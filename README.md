@@ -14,6 +14,7 @@ ReelVault transforms ephemeral short-form video into a structured, searchable pe
 [![React](https://img.shields.io/badge/React-18.3-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
 [![Vite](https://img.shields.io/badge/Vite-5.4-646CFF.svg?logo=vite&logoColor=white)](https://vitejs.dev)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC.svg?logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
+[![SigLIP 2](https://img.shields.io/badge/SigLIP_2-Local_Visual_Search-FF9900.svg?logo=huggingface&logoColor=white)](https://huggingface.co/google/siglip2-base-patch16-224)
 [![Gemini 3.5](https://img.shields.io/badge/Google_Gemini-3.5_Flash--Lite-4285F4.svg?logo=google&logoColor=white)](https://aistudio.google.com)
 [![Whisper](https://img.shields.io/badge/OpenAI-Whisper-412991.svg?logo=openai&logoColor=white)](https://github.com/openai/whisper)
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6600.svg)](https://www.trychroma.com)
@@ -39,8 +40,8 @@ Inspect any archived reel with an embedded video player, metadata tags, and thre
 
 ---
 
-### 3. Visual Frame Understanding
-Key video scenes extracted via FFmpeg and individually analyzed by Gemini Vision to detect actions, text, and visual context.
+### 3. Visual Frame Timeline
+Key video scenes extracted via FFmpeg and embedded locally with **SigLIP 2** (`google/siglip2-base-patch16-224`) for direct image-to-text semantic search.
 
 ![Visual Scene Frames](docs/screenshots/visual_frames.png)
 
@@ -61,14 +62,14 @@ Search your library naturally by meaning, spoken topics, or visual descriptions 
 * 🎙️ **Speech Transcription (OpenAI Whisper)**  
   Audio is extracted from the video via FFmpeg and automatically transcribed with timestamp awareness and silence handling.
 
-* 👁️ **Visual Scene Understanding (Gemini 3.5 Flash-Lite Vision)**  
-  Significant scene-change frames are extracted and analyzed using Gemini Vision to capture text overlays, visual context, people, and actions.
+* 👁️ **Local Visual Frame Search (SigLIP 2)**  
+  Keyframes are extracted via FFmpeg (`0.5 fps`) and embedded locally with `google/siglip2-base-patch16-224` into ChromaDB (`reel_visual_siglip2`)—enabling direct visual search (e.g., `"car"`, `"person"`) without any paid vision API.
 
-* 🧠 **Multimodal Vector RAG (ChromaDB + Embeddings)**  
-  Transcripts and frame descriptions are indexed into ChromaDB. Natural-language queries retrieve relevant reels by semantic meaning.
+* 🧠 **Multimodal Hybrid Search (RRF)**  
+  Transcript embeddings (`all-MiniLM-L6-v2`) + keyword matching are merged with SigLIP 2 visual frame search via Reciprocal Rank Fusion (RRF), with a configurable `MIN_VISUAL_SCORE` threshold applied before fusion.
 
-* 📝 **AI Summarization & Takeaways**  
-  Generates concise overviews and key takeaways for each reel using Google Gemini LLM.
+* 📝 **AI Transcript Summarization**  
+  Generates concise 2-sentence summaries for reels with speech using Google Gemini LLM (silent reels are labeled `"No speech detected in this reel."` and still visually indexed).
 
 * 🗂️ **Collections & Organization**  
   Filter reels by preset categories (*Coding, Fitness, Recipes, Startup*) or create custom user collections with instant client-side persistence.
@@ -100,10 +101,10 @@ Search your library naturally by meaning, spoken topics, or visual descriptions 
   ┌───────────────────────────────────────────────────────────┐
   │ 1. extract_audio (FFmpeg audio extraction)                │
   │ 2. transcribe_audio (OpenAI Whisper Speech-to-Text)       │
-  │ 3. extract_frames (FFmpeg scene detection & extraction)   │
-  │ 4. understand_frames (Gemini 3.5 Flash-Lite Vision)       │
-  │ 5. index_frames_and_transcript (ChromaDB Vector Store)    │
-  │ 6. summarize_reel (Gemini LLM Summarizer)                 │
+  │ 3. extract_frames (FFmpeg frame extraction @ 0.5 fps)    │
+  │ 4. store_visual_embeddings (Local SigLIP 2 -> ChromaDB)   │
+  │ 5. index_transcript (MiniLM -> ChromaDB)                  │
+  │ 6. summarize_reel (Gemini LLM for speech transcripts)     │
   │ 7. finalize_processing (MongoDB Status: "completed")       │
   └─────────────────────────────┬─────────────────────────────┘
                                 │
@@ -121,8 +122,8 @@ Search your library naturally by meaning, spoken topics, or visual descriptions 
 | Layer | Technologies |
 |---|---|
 | **Frontend** | React 18, Vite, Tailwind CSS, Lucide Icons, Fetch API |
-| **Backend API** | FastAPI, Uvicorn, LangGraph, Motor (Async MongoDB Driver) |
-| **AI Models** | Google Gemini 3.5 Flash-Lite, OpenAI Whisper, Sentence-Transformers |
+| **Backend API** | FastAPI, Uvicorn, LangGraph, PyMongo |
+| **AI Models** | SigLIP 2 (`google/siglip2-base-patch16-224`), OpenAI Whisper, `all-MiniLM-L6-v2`, Google Gemini 3.5 Flash-Lite (summaries) |
 | **Databases** | MongoDB (Document Storage), ChromaDB (Vector Store) |
 | **Media Processing** | FFmpeg, yt-dlp |
 
@@ -135,27 +136,28 @@ ReelVault/
 ├── backend/
 │   ├── app/
 │   │   ├── database/
-│   │   │   └── db.py                  # MongoDB async connection (Motor)
+│   │   │   └── db.py                  # MongoDB connection (PyMongo)
 │   │   ├── graph/
 │   │   │   ├── nodes.py               # LangGraph pipeline processing nodes
 │   │   │   ├── state.py               # ReelGraph state schema
 │   │   │   └── workflow.py            # LangGraph workflow definition
 │   │   ├── rag/
-│   │   │   ├── rag.py                 # Hybrid RAG & search implementation
-│   │   │   └── visual_rag.py          # Visual embeddings & retrieval
+│   │   │   ├── rag.py                 # Speech transcript embeddings & ChromaDB
+│   │   │   └── visual_rag.py          # SigLIP 2 visual embeddings & ChromaDB
 │   │   ├── routes/
-│   │   │   ├── process.py             # Reel processing & background tasks
-│   │   │   └── reel.py                # CRUD, library, search & delete routes
+│   │   │   └── process.py             # Reel processing, search, library & delete routes
 │   │   ├── services/
 │   │   │   ├── download_reel.py       # yt-dlp Instagram reel downloader
 │   │   │   ├── extract_audio.py       # FFmpeg audio extractor
-│   │   │   ├── extract_frames.py      # FFmpeg scene frame extractor
+│   │   │   ├── extract_frames.py      # FFmpeg frame extractor
 │   │   │   ├── transcribe.py          # OpenAI Whisper transcription
-│   │   │   ├── visual_understanding.py# Gemini Vision frame analysis
-│   │   │   ├── visual_embeddings.py   # Vector embeddings service
-│   │   │   ├── summarize.py           # Gemini LLM summarizer
-│   │   │   └── reel_store.py          # Reel database persistence
+│   │   │   ├── visual_embeddings.py   # Local SigLIP 2 image/text embeddings
+│   │   │   ├── summarize.py           # Gemini LLM transcript summarizer
+│   │   │   ├── search.py              # Hybrid RRF search (text + SigLIP 2)
+│   │   │   └── reel_store.py          # Reel database persistence & delete
 │   │   └── main.py                    # FastAPI entrypoint & static mount
+│   ├── scripts/
+│   │   └── reindex_siglip2.py         # Re-index existing reels into SigLIP 2
 │   ├── .env.example                   # Backend environment template
 │   ├── .gitignore                     # Backend gitignore rules
 │   └── requirements.txt               # Backend Python dependencies
@@ -260,13 +262,14 @@ cd ReelVault
    FRAMES_DIR=downloads
    CHROMA_DB_PATH=chroma_db
 
-   # Gemini API Key
+   # Gemini API Key (used for transcript summarization)
    GEMINI_API_KEY=your_gemini_api_key_here
 
-   # Gemini Models
-   GEMINI_VISION_MODEL=gemini-3.5-flash-lite
+   # Gemini Summary Model
    GEMINI_SUMMARY_MODEL=gemini-3.5-flash-lite
-   GEMINI_EMBEDDING_MODEL=text-embedding-004
+
+   # Minimum SigLIP 2 cosine similarity for visual search
+   MIN_VISUAL_SCORE=0.08
    ```
 
 5. **Start the backend server**:
@@ -316,7 +319,8 @@ cd ReelVault
 |---|---|---|
 | `POST` | `/reels/process` | Download reel, create record, and trigger background AI pipeline |
 | `GET` | `/reels/library` | Retrieve all saved reels sorted by creation date |
-| `GET` | `/reels/search?q={query}` | Hybrid semantic vector search across speech & visual content |
+| `POST` | `/reels/search` | Hybrid RRF search across speech transcripts & SigLIP 2 visuals |
+| `POST` | `/reels/visual-search` | Direct SigLIP 2 visual frame search grouped by reel |
 | `DELETE` | `/reels/{video_id}` | Cascading deletion of reel data, vectors, and local media files |
 | `GET` | `/downloads/{filepath}` | Static file serving for video MP4s and extracted frame images |
 

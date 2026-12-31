@@ -5,7 +5,11 @@ from bson import ObjectId
 
 from app.database.db import reels_collection
 from app.rag.rag import collection as text_collection
-from app.rag.visual_rag import visual_collection
+from app.rag.visual_rag import (
+    visual_collection,
+    get_legacy_visual_collection,
+    FRAME_INTERVAL_SECONDS,
+)
 
 
 def update_reel(reel_id: str, fields: dict) -> None:
@@ -45,35 +49,53 @@ def get_reel_details(reel_id: str) -> dict | None:
             except Exception:
                 video_url = f"/downloads/{vp.name}"
 
-    # 2. Visual frames & timestamps from ChromaDB
+    # 2. Visual frames & timestamps from SigLIP 2 collection (with safe fallback for old reels)
     visual_frames = []
-    try:
-        vis_items = visual_collection.get(where={"video_id": reel_id_str})
+    seen_urls = set()
+
+    def _collect_from_collection(col):
+        if col is None:
+            return
+        vis_items = col.get(where={"video_id": reel_id_str})
         metas = vis_items.get("metadatas") or []
-        documents = vis_items.get("documents") or []
-
-        for doc_text, meta in zip(documents, metas):
-            if isinstance(meta, dict):
-                frame_url = None
-                fpath = meta.get("frame_path")
-                if fpath:
-                    fp = Path(fpath)
-                    if fp.is_file():
-                        try:
-                            rel_frame = fp.resolve().relative_to(downloads_dir.resolve())
-                            frame_url = f"/downloads/{str(rel_frame).replace(chr(92), '/')}"
-                        except Exception:
-                            frame_url = f"/downloads/{fp.name}"
-
+        for meta in metas:
+            if not isinstance(meta, dict):
+                continue
+            frame_url = None
+            fpath = meta.get("frame_path")
+            if fpath:
+                fp = Path(fpath)
+                if fp.is_file():
+                    try:
+                        rel_frame = fp.resolve().relative_to(downloads_dir.resolve())
+                        frame_url = f"/downloads/{str(rel_frame).replace(chr(92), '/')}"
+                    except Exception:
+                        frame_url = f"/downloads/{fp.name}"
+            if frame_url and frame_url not in seen_urls:
+                seen_urls.add(frame_url)
                 visual_frames.append({
                     "timestamp": meta.get("timestamp", 0),
-                    "description": doc_text or meta.get("scene") or "",
-                    "scene": meta.get("scene", ""),
-                    "objects": meta.get("objects", ""),
-                    "activities": meta.get("activities", ""),
-                    "visible_text": meta.get("visible_text", ""),
                     "frame_url": frame_url,
                 })
+
+    try:
+        _collect_from_collection(visual_collection)
+        if not visual_frames:
+            _collect_from_collection(get_legacy_visual_collection())
+        if not visual_frames and video_path_str:
+            vp = Path(video_path_str)
+            frames_dir = vp.parent / f"{vp.stem}_frames"
+            if frames_dir.is_dir():
+                for idx, fp in enumerate(sorted(frames_dir.glob("frame_*.jpg"))):
+                    try:
+                        rel_frame = fp.resolve().relative_to(downloads_dir.resolve())
+                        frame_url = f"/downloads/{str(rel_frame).replace(chr(92), '/')}"
+                    except Exception:
+                        frame_url = f"/downloads/{fp.name}"
+                    visual_frames.append({
+                        "timestamp": idx * FRAME_INTERVAL_SECONDS,
+                        "frame_url": frame_url,
+                    })
 
         # Sort frames chronologically by timestamp
         visual_frames.sort(key=lambda x: x.get("timestamp", 0))
@@ -139,26 +161,33 @@ def delete_reel_by_id(reel_id: str) -> dict:
     deleted_files = []
     reel_id_str = str(reel_id)
 
-    # 1. Gather and remove frame files referenced in visual collection
-    try:
-        vis_items = visual_collection.get(where={"video_id": reel_id_str})
-        for meta in vis_items.get("metadatas", []):
-            if isinstance(meta, dict):
-                fpath = meta.get("frame_path")
-                if fpath and Path(fpath).is_file():
-                    try:
-                        Path(fpath).unlink(missing_ok=True)
-                        deleted_files.append(str(fpath))
-                    except Exception as e:
-                        print(f"Error removing frame file {fpath}: {e}")
-    except Exception as e:
-        print(f"Error querying visual collection for reel {reel_id_str}: {e}")
+    # 1. Gather and remove frame files referenced in SigLIP 2 and legacy collections
+    legacy_visual_collection = get_legacy_visual_collection()
+    for col in (visual_collection, legacy_visual_collection):
+        if col is None:
+            continue
+        try:
+            vis_items = col.get(where={"video_id": reel_id_str})
+            for meta in vis_items.get("metadatas", []):
+                if isinstance(meta, dict):
+                    fpath = meta.get("frame_path")
+                    if fpath and Path(fpath).is_file():
+                        try:
+                            Path(fpath).unlink(missing_ok=True)
+                            deleted_files.append(str(fpath))
+                        except Exception as e:
+                            print(f"Error removing frame file {fpath}: {e}")
+        except Exception as e:
+            print(f"Error querying visual collection for reel {reel_id_str}: {e}")
 
-    # 2. Delete ChromaDB visual frame embeddings for this reel only
-    try:
-        visual_collection.delete(where={"video_id": reel_id_str})
-    except Exception as e:
-        print(f"Error deleting visual embeddings for reel {reel_id_str}: {e}")
+    # 2. Delete ChromaDB visual frame embeddings for this reel from both collections
+    for col in (visual_collection, legacy_visual_collection):
+        if col is None:
+            continue
+        try:
+            col.delete(where={"video_id": reel_id_str})
+        except Exception as e:
+            print(f"Error deleting visual embeddings for reel {reel_id_str}: {e}")
 
     # 3. Delete ChromaDB text chunk embeddings for this reel only
     try:

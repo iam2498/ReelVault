@@ -4,12 +4,16 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks
 
 from app.graph.workflow import reel_graph, pipeline_graph
 from app.rag.rag import retrieve_chunks
-from app.rag.visual_rag import search_visual
 from app.schemas.model import SearchRequest
 from app.schemas.reel import ReelRequest
 from app.services.download_reel import download_reel
 from app.services.reel_store import update_reel, delete_reel_by_id, get_reel_details
-from app.services.search import list_reels, search_reels, _resolve_fallback_thumbnail
+from app.services.search import (
+    list_reels,
+    search_reels,
+    search_visual_grouped,
+    _resolve_fallback_thumbnail,
+)
 
 router = APIRouter()
 
@@ -178,5 +182,5 @@ def text_search(request: SearchRequest):
 def visual_search(request: SearchRequest):
     return {
         "query": request.query,
-        "results": search_visual(request.query, request.top_k),
+        "results": search_visual_grouped(request.query, limit=request.top_k),
     }

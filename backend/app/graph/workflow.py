@@ -11,7 +11,6 @@ from app.graph.nodes import (
     no_speech_node,
     audio_done_node,
     extract_frames_node,
-    understand_frames_node,
     store_visual_embeddings_node,
     finalize_processing_node,
 )
@@ -41,7 +40,6 @@ def build_reel_graph():
 
     # Visual branch
     builder.add_node("extract_frames", extract_frames_node)
-    builder.add_node("understand_frames", understand_frames_node)
     builder.add_node("store_visual_embeddings", store_visual_embeddings_node)
 
     # Finalizer node
@@ -71,8 +69,7 @@ def build_reel_graph():
     builder.add_edge("no_speech", "audio_done")
 
     # Visual flow
-    builder.add_edge("extract_frames", "understand_frames")
-    builder.add_edge("understand_frames", "store_visual_embeddings")
+    builder.add_edge("extract_frames", "store_visual_embeddings")
 
     # Synchronize both branches into the finalizer
     builder.add_edge(["audio_done", "store_visual_embeddings"], "finalize_processing")
@@ -97,7 +94,6 @@ def build_pipeline_graph():
 
     # Visual branch
     builder.add_node("extract_frames", extract_frames_node)
-    builder.add_node("understand_frames", understand_frames_node)
     builder.add_node("store_visual_embeddings", store_visual_embeddings_node)
 
     # Finalizer node
@@ -124,8 +120,7 @@ def build_pipeline_graph():
     builder.add_edge("no_speech", "audio_done")
 
     # Visual flow
-    builder.add_edge("extract_frames", "understand_frames")
-    builder.add_edge("understand_frames", "store_visual_embeddings")
+    builder.add_edge("extract_frames", "store_visual_embeddings")
 
     # Synchronize both branches into the finalizer
     builder.add_edge(["audio_done", "store_visual_embeddings"], "finalize_processing")

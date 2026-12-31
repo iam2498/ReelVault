@@ -26,5 +26,4 @@ class ReelState(TypedDict, total=False):
 
     # Visual branch
     frame_paths: list[str] | None
-    visual_descriptions: list[dict] | None
     visual_embeddings_count: int

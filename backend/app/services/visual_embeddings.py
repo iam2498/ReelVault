@@ -1,50 +1,81 @@
-import mimetypes
-import os
-import time
+import torch
+import torch.nn.functional as F
+from PIL import Image
+from transformers import AutoModel, AutoProcessor
 
-from google import genai
-from google.genai import types
+MODEL_ID = "google/siglip2-base-patch16-224"
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY"),
-    http_options=types.HttpOptions(timeout=5000),
-)
-
-MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
-DIMENSIONS = 768  # must stay the same as the Chroma collection
-
-_CONFIG = types.EmbedContentConfig(output_dimensionality=DIMENSIONS)
+_model = None
+_processor = None
 
 
-def _embed(contents):
-    """Call the API, retry only on rate-limit / temporary errors."""
-    last_error = None
-    for attempt in range(3):
+def get_siglip2():
+    """Load SigLIP 2 model and processor once (singleton), using GPU if available else CPU."""
+    global _model, _processor
+    if _model is None or _processor is None:
         try:
-            response = client.models.embed_content(
-                model=MODEL,
-                contents=contents,
-                config=_CONFIG,
-            )
-            return response.embeddings[0].values
-        except Exception as e:
-            last_error = e
-            msg = str(e)
-            if any(code in msg for code in ("429", "503", "RESOURCE_EXHAUSTED")):
-                time.sleep(2 ** attempt)
-                continue
-            raise
-    raise last_error
+            _processor = AutoProcessor.from_pretrained(MODEL_ID, local_files_only=True)
+            _model = AutoModel.from_pretrained(MODEL_ID, local_files_only=True)
+        except Exception:
+            _processor = AutoProcessor.from_pretrained(MODEL_ID)
+            _model = AutoModel.from_pretrained(MODEL_ID)
+        _model = _model.to(DEVICE).eval()
+    return _model, _processor
 
 
-def generate_image_embedding(image_path: str):
-    mime_type = mimetypes.guess_type(image_path)[0] or "image/jpeg"
+def _extract_tensor(features) -> torch.Tensor:
+    if isinstance(features, torch.Tensor):
+        return features
+    if hasattr(features, "pooler_output") and features.pooler_output is not None:
+        return features.pooler_output
+    if hasattr(features, "last_hidden_state"):
+        return features.last_hidden_state[:, 0]
+    raise TypeError(f"Unexpected feature output type: {type(features)}")
 
-    with open(image_path, "rb") as f:
-        image_bytes = f.read()
 
-    return _embed([types.Part.from_bytes(data=image_bytes, mime_type=mime_type)])
+def generate_image_embeddings_batch(image_paths: list[str], batch_size: int = 8) -> list[list[float]]:
+    """Embed a list of frame image paths in batches using SigLIP 2."""
+    if not image_paths:
+        return []
+
+    model, processor = get_siglip2()
+    all_embeddings: list[list[float]] = []
+
+    for start in range(0, len(image_paths), batch_size):
+        batch_paths = image_paths[start : start + batch_size]
+        images = []
+        for path in batch_paths:
+            with Image.open(path) as img:
+                images.append(img.convert("RGB"))
+
+        inputs = processor(images=images, return_tensors="pt").to(DEVICE)
+        with torch.no_grad():
+            feats = _extract_tensor(model.get_image_features(**inputs))
+            feats = F.normalize(feats, p=2, dim=-1)
+
+        all_embeddings.extend(feats.cpu().tolist())
+
+    return all_embeddings
 
 
-def generate_text_embedding(text: str):
-    return _embed(text)
+def generate_image_embedding(image_path: str) -> list[float]:
+    return generate_image_embeddings_batch([image_path], batch_size=1)[0]
+
+
+def generate_text_embedding(text: str) -> list[float]:
+    """Embed a search query string with SigLIP 2."""
+    model, processor = get_siglip2()
+    inputs = processor(
+        text=[text],
+        padding="max_length",
+        max_length=64,
+        truncation=True,
+        return_tensors="pt",
+    ).to(DEVICE)
+
+    with torch.no_grad():
+        feats = _extract_tensor(model.get_text_features(**inputs))
+        feats = F.normalize(feats, p=2, dim=-1)
+
+    return feats[0].cpu().tolist()

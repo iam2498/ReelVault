@@ -3,7 +3,7 @@ from pathlib import Path
 import chromadb
 
 from app.services.visual_embeddings import (
-    generate_image_embedding,
+    generate_image_embeddings_batch,
     generate_text_embedding,
 )
 
@@ -12,57 +12,53 @@ CHROMA_PATH = Path(__file__).resolve().parents[2] / "chroma_db"
 
 client = chromadb.PersistentClient(path=str(CHROMA_PATH))
 
+# New SigLIP 2 cosine collection (old reel_visual_gemini collection is left untouched)
 visual_collection = client.get_or_create_collection(
-    name="reel_visual_gemini",
+    name="reel_visual_siglip2",
     metadata={"hnsw:space": "cosine"},
 )
 
-FRAME_INTERVAL_SECONDS = 2  # must match your extract_frames setting
+
+def get_legacy_visual_collection():
+    """Access legacy reel_visual_gemini collection without creating it if absent."""
+    try:
+        return client.get_collection(name="reel_visual_gemini")
+    except Exception:
+        return None
 
 
-def _as_text(value) -> str:
-    """Chroma metadata must be str/int/float/bool, never None or list."""
-    if value is None:
-        return ""
-    if isinstance(value, (list, tuple, set)):
-        return ", ".join(str(v) for v in value)
-    return str(value)
+FRAME_INTERVAL_SECONDS = 2  # must match extract_frames fps=0.5 setting
 
 
 def store_visual_frames(
     frame_paths: list[str],
-    descriptions: list[dict],
     video_id: str,
+    timestamps: list[int] | None = None,
+    batch_size: int = 8,
 ) -> int:
-    ids, embeddings, documents, metadatas = [], [], [], []
+    if not frame_paths:
+        return 0
 
-    for index, (frame_path, desc) in enumerate(zip(frame_paths, descriptions)):
-        desc = desc or {}
-        description_text = _as_text(desc.get("description")).strip()
-        if not description_text or description_text == "Frame could not be analyzed.":
-            continue  # do not pollute vector index with failed placeholder frames
+    embeddings = generate_image_embeddings_batch(frame_paths, batch_size=batch_size)
 
-        try:
-            embedding = generate_image_embedding(frame_path)
-        except Exception as e:
-            print(f"Frame {index} embedding failed:", repr(e))
-            continue  # skip this frame, keep the rest
-
+    ids, metadatas, documents = [], [], []
+    for index, frame_path in enumerate(frame_paths):
+        ts = timestamps[index] if timestamps and index < len(timestamps) else index * FRAME_INTERVAL_SECONDS
         ids.append(f"{video_id}_frame_{index}")
-        embeddings.append(embedding)
-        documents.append(description_text)
+        documents.append(f"frame_{index}")
         metadatas.append({
             "video_id": str(video_id),
             "frame_path": str(frame_path),
-            "timestamp": index * FRAME_INTERVAL_SECONDS,
-            "scene": _as_text(desc.get("scene")),
-            "objects": _as_text(desc.get("objects")),
-            "activities": _as_text(desc.get("activities")),
-            "visible_text": _as_text(desc.get("visible_text")),
+            "timestamp": int(ts),
         })
 
     if ids:
-        # upsert: re-processing the same reel replaces frames, no duplicates
+        # Remove any stale frames for this reel if frame count shrank on re-index
+        try:
+            visual_collection.delete(where={"video_id": str(video_id)})
+        except Exception:
+            pass
+
         visual_collection.upsert(
             ids=ids,
             embeddings=embeddings,
@@ -73,7 +69,12 @@ def store_visual_frames(
     return len(ids)
 
 
-def search_visual(query: str, top_k: int = 5, video_id: str | None = None):
+def search_visual(
+    query: str,
+    top_k: int = 5,
+    video_id: str | None = None,
+    min_score: float | None = None,
+) -> list[dict]:
     total = visual_collection.count()
     if total == 0:
         return []
@@ -85,22 +86,21 @@ def search_visual(query: str, top_k: int = 5, video_id: str | None = None):
         query_embeddings=[query_embedding],
         n_results=n_results,
         where={"video_id": video_id} if video_id else None,
-        include=["documents", "metadatas", "distances"],
+        include=["metadatas", "distances"],
     )
 
+    metas = (results.get("metadatas") or [[]])[0]
+    dists = (results.get("distances") or [[]])[0]
+
     hits = []
-    for doc, meta, dist in zip(
-        results["documents"][0],
-        results["metadatas"][0],
-        results["distances"][0],
-    ):
+    for meta, dist in zip(metas, dists):
+        similarity = round(1.0 - float(dist), 4)
+        if min_score is not None and similarity < min_score:
+            continue
         hits.append({
             "video_id": meta["video_id"],
-            "timestamp": meta["timestamp"],
-            "description": doc,
-            "scene": meta["scene"],
-            "visible_text": meta.get("visible_text", ""),
-            "similarity": round(1 - dist, 4),
+            "timestamp": meta.get("timestamp"),
+            "similarity": similarity,
             "frame_path": meta["frame_path"],
         })
     return hits

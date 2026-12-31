@@ -324,7 +324,7 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
                         Computer Vision:{' '}
                         <strong className="text-zinc-800">
                           {visualFrames.length > 0
-                            ? `${visualFrames.length} frames analyzed with Gemini Vision`
+                            ? `${visualFrames.length} frames indexed with SigLIP 2`
                             : 'Standard indexing'}
                         </strong>
                       </li>
@@ -382,76 +382,39 @@ export default function ReelDetailModal({ isOpen, reel, onClose, onDelete }) {
               {activeTab === 'visual' ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between text-xs text-zinc-500">
-                    <span>Gemini Vision Frame Analysis</span>
+                    <span>Extracted Visual Frames (SigLIP 2)</span>
                     <span>{visualFrames.length} total frames</span>
                   </div>
 
                   {visualFrames.length > 0 ? (
-                    <div className="flex flex-col gap-3 max-h-96 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-96 overflow-y-auto pr-1">
                       {visualFrames.map((frame, idx) => {
                         const frameImg = frame.frame_url ? `${API_BASE}${frame.frame_url}` : null;
-                        const frameTime = `${Math.floor(frame.timestamp / 60)}:${(frame.timestamp % 60)
+                        const ts = Number.isFinite(frame.timestamp) ? frame.timestamp : 0;
+                        const frameTime = `${Math.floor(ts / 60)}:${(ts % 60)
                           .toString()
                           .padStart(2, '0')}`;
 
                         return (
                           <div
                             key={idx}
-                            className="p-3 bg-zinc-50 rounded-2xl border border-[#EAEAEA] flex gap-3.5 items-start hover:border-zinc-300 transition-colors"
+                            className="relative aspect-[9/12] rounded-2xl overflow-hidden bg-zinc-100 border border-[#EAEAEA] hover:border-zinc-300 transition-colors"
                           >
                             {frameImg ? (
-                              <div className="relative w-20 aspect-[9/12] rounded-xl overflow-hidden bg-black shrink-0 border border-zinc-200 shadow-2xs">
-                                <img
-                                  src={frameImg}
-                                  alt={`Frame ${idx}`}
-                                  className="w-full h-full object-cover"
-                                />
-                                <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded text-[9px] font-mono bg-black/70 text-white">
-                                  {frameTime}
-                                </span>
-                              </div>
+                              <img
+                                src={frameImg}
+                                alt={`Frame at ${frameTime}`}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
                             ) : (
-                              <div className="w-16 h-16 rounded-xl bg-zinc-200/80 flex items-center justify-center font-mono text-xs text-zinc-500 shrink-0">
+                              <div className="w-full h-full flex items-center justify-center font-mono text-xs text-zinc-500">
                                 {frameTime}
                               </div>
                             )}
-
-                            <div className="flex-1 flex flex-col gap-1 min-w-0">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-semibold text-zinc-800">
-                                  Timestamp {frameTime}
-                                </span>
-                                {frame.scene ? (
-                                  <span className="text-[10px] text-zinc-500 bg-white px-2 py-0.5 rounded-full border border-zinc-200">
-                                    {frame.scene}
-                                  </span>
-                                ) : null}
-                              </div>
-
-                              <p className="text-xs text-zinc-700 leading-relaxed">
-                                {frame.description || 'Frame visual features extracted.'}
-                              </p>
-
-                              {frame.visible_text ? (
-                                <div className="text-[11px] text-zinc-600 bg-white p-1.5 rounded-lg border border-zinc-200/80 mt-1">
-                                  <span className="text-zinc-400 font-medium">Text on screen: </span>
-                                  <span className="italic">"{frame.visible_text}"</span>
-                                </div>
-                              ) : null}
-
-                              {frame.objects ? (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {frame.objects.split(',').map((obj, i) => (
-                                    <span
-                                      key={i}
-                                      className="text-[10px] bg-zinc-200/60 text-zinc-700 px-1.5 py-0.5 rounded-md"
-                                    >
-                                      {obj.trim()}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : null}
-                            </div>
+                            <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-black/70 text-white">
+                              {frameTime}
+                            </span>
                           </div>
                         );
                       })}
