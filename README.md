@@ -29,28 +29,28 @@ ReelVault transforms ephemeral short-form video into a structured, searchable pe
 ### 1. Main Dashboard & Library Grid
 Clean, minimalist interface with immediate reel preview, collection filters, search bar, and background processing indicator.
 
-![ReelVault Dashboard](docs/screenshots/dashboard.png)
+![ReelVault Dashboard](docs/screenshots/dashboard_v2.png)
 
 ---
 
 ### 2. Comprehensive Reel Detail Modal
 Inspect any archived reel with an embedded video player, metadata tags, and three detailed analytical tabs.
 
-![Reel Detail Modal](docs/screenshots/reel_detail_modal.png)
+![Reel Detail Modal](docs/screenshots/reel_detail_modal_v2.png)
 
 ---
 
 ### 3. Custom Collection Picker & Organization
 Organize reels into preset or custom collections (`Coding`, `Fitness`, `Recipes`, `Startup`, or your own) directly from any card or modal using a floating portal-based picker.
 
-![Collection Picker](docs/screenshots/collection_picker.png)
+![Collection Picker](docs/screenshots/collection_picker_v2.png)
 
 ---
 
 ### 4. Real-Time Semantic Search & Filtering
 Search your library naturally by meaning, spoken topics, or visual descriptions rather than exact keywords.
 
-![Search and Filter](docs/screenshots/search_filter.png)
+![Search and Filter](docs/screenshots/search_filter_v2.png)
 
 ---
 
@@ -193,10 +193,10 @@ ReelVault/
 │
 ├── docs/
 │   └── screenshots/                   # Application showcase screenshots
-│       ├── dashboard.png
-│       ├── collection_picker.png
-│       ├── reel_detail_modal.png
-│       └── search_filter.png
+│       ├── dashboard_v2.png
+│       ├── collection_picker_v2.png
+│       ├── reel_detail_modal_v2.png
+│       └── search_filter_v2.png
 │
 ├── .gitignore                         # Project-wide gitignore
 └── README.md                          # Project documentation
