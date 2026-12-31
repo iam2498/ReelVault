@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks
 
 from pydantic import BaseModel, Field
 
-from app.graph.workflow import reel_graph, pipeline_graph
+from app.graph.workflow import pipeline_graph
 from app.rag.rag import retrieve_chunks
 from app.schemas.model import SearchRequest
 from app.schemas.reel import ReelRequest
