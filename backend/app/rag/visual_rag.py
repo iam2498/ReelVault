@@ -38,6 +38,9 @@ def store_visual_frames(
 
     for index, (frame_path, desc) in enumerate(zip(frame_paths, descriptions)):
         desc = desc or {}
+        description_text = _as_text(desc.get("description")).strip()
+        if not description_text or description_text == "Frame could not be analyzed.":
+            continue  # do not pollute vector index with failed placeholder frames
 
         try:
             embedding = generate_image_embedding(frame_path)
@@ -47,7 +50,7 @@ def store_visual_frames(
 
         ids.append(f"{video_id}_frame_{index}")
         embeddings.append(embedding)
-        documents.append(_as_text(desc.get("description")) or "frame")
+        documents.append(description_text)
         metadatas.append({
             "video_id": str(video_id),
             "frame_path": str(frame_path),
@@ -71,11 +74,16 @@ def store_visual_frames(
 
 
 def search_visual(query: str, top_k: int = 5, video_id: str | None = None):
+    total = visual_collection.count()
+    if total == 0:
+        return []
+
+    n_results = max(1, min(top_k, total))
     query_embedding = generate_text_embedding(query)
 
     results = visual_collection.query(
         query_embeddings=[query_embedding],
-        n_results=top_k,
+        n_results=n_results,
         where={"video_id": video_id} if video_id else None,
         include=["documents", "metadatas", "distances"],
     )

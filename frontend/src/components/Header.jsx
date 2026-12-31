@@ -1,7 +1,7 @@
 import React from 'react';
 import SearchBar from './SearchBar';
 
-export default function Header({ searchQuery, onSearchChange, onSearchClear }) {
+export default function Header({ searchQuery, onSearchChange, onSearchClear, isSearching }) {
   return (
     <header className="sticky top-0 z-30 bg-[#FAFAFA]/90 backdrop-blur-md border-b border-[#EAEAEA]">
       <div className="max-w-[1100px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
@@ -37,6 +37,7 @@ export default function Header({ searchQuery, onSearchChange, onSearchClear }) {
           value={searchQuery}
           onChange={onSearchChange}
           onClear={onSearchClear}
+          isSearching={isSearching}
         />
       </div>
     </header>

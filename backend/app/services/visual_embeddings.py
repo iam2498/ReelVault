@@ -5,7 +5,10 @@ import time
 from google import genai
 from google.genai import types
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = genai.Client(
+    api_key=os.getenv("GEMINI_API_KEY"),
+    http_options=types.HttpOptions(timeout=5000),
+)
 
 MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
 DIMENSIONS = 768  # must stay the same as the Chroma collection

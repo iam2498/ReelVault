@@ -19,7 +19,7 @@ export default function ReelCard({ reel, onClick, onDelete }) {
   useEffect(() => {
     setCurrentThumb(reel.thumbnail || fallbackUrl);
     setImgError(false);
-  }, [reel.thumbnail, reel.fallback_thumbnail]);
+  }, [reel.thumbnail, fallbackUrl]);
 
   const handleImgError = () => {
     if (fallbackUrl && currentThumb !== fallbackUrl) {

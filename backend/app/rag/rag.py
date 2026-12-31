@@ -1,10 +1,20 @@
 from pathlib import Path
-from uuid import uuid4
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sentence_transformers import SentenceTransformer
 
-embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+_embedding_model = None
+
+
+def get_embedding_model():
+    """Lazy-load SentenceTransformer, preferring local cache to avoid startup network hangs."""
+    global _embedding_model
+    if _embedding_model is None:
+        from sentence_transformers import SentenceTransformer
+        try:
+            _embedding_model = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
+        except Exception:
+            _embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+    return _embedding_model
 
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100
@@ -30,7 +40,7 @@ def create_embeddings(chunks):
         return []
 
     texts = [chunk["text"] for chunk in chunks]
-    embeddings = embedding_model.encode(texts)
+    embeddings = get_embedding_model().encode(texts)
 
     return embeddings
 
@@ -48,11 +58,18 @@ def store_embeddings(chunks, embeddings):
     if not chunks:
         return
 
-    ids = [str(uuid4()) for _ in chunks]
-    documents = [chunk["text"] for chunk in chunks]
-    metadatas = [{"video_id": chunk["video_id"]} for chunk in chunks]
+    video_id = str(chunks[0]["video_id"])
+    # Remove any prior chunks for this reel so re-processing never creates duplicates
+    try:
+        collection.delete(where={"video_id": video_id})
+    except Exception:
+        pass
 
-    collection.add(
+    ids = [f"{chunk['video_id']}_chunk_{i}" for i, chunk in enumerate(chunks)]
+    documents = [chunk["text"] for chunk in chunks]
+    metadatas = [{"video_id": str(chunk["video_id"])} for chunk in chunks]
+
+    collection.upsert(
         ids=ids,
         embeddings=embeddings.tolist(),
         documents=documents,
@@ -61,10 +78,15 @@ def store_embeddings(chunks, embeddings):
 
 
 def retrieve_chunks(query, top_k=3):
-    query_embedding = embedding_model.encode(query)
+    total = collection.count()
+    if total == 0:
+        return []
+
+    n_results = max(1, min(top_k, total))
+    query_embedding = get_embedding_model().encode(query)
     results = collection.query(
         query_embeddings=[query_embedding.tolist()],
-        n_results=top_k,
+        n_results=n_results,
     )
 
     if not results["documents"] or not results["documents"][0]:

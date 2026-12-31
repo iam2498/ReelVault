@@ -32,6 +32,7 @@ export default function App() {
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchingApi, setIsSearchingApi] = useState(false);
 
   // Collections state
   const [customCollections, setCustomCollections] = useState(() => loadStoredCollections());
@@ -39,6 +40,8 @@ export default function App() {
   const [reelCollectionsMap, setReelCollectionsMap] = useState(() => loadStoredReelCollections());
 
   const searchAbortRef = useRef(null);
+  const selectedReelRef = useRef(null);
+  selectedReelRef.current = selectedReel;
 
   // All collections combined
   const allCollections = useMemo(() => {
@@ -82,8 +85,12 @@ export default function App() {
   }, [loadLibrary]);
 
   // Polling for processing reels: if any reel is 'processing', poll every 3 seconds
+  const hasProcessing = useMemo(
+    () => libraryReels.some((r) => r.status === 'processing'),
+    [libraryReels]
+  );
+
   useEffect(() => {
-    const hasProcessing = libraryReels.some((r) => r.status === 'processing');
     if (!hasProcessing) return;
 
     const interval = setInterval(async () => {
@@ -92,12 +99,15 @@ export default function App() {
         const updated = data.reels || [];
         setLibraryReels(updated);
 
-        // If the selected modal reel was processing, update it too
-        if (selectedReel && selectedReel.status === 'processing') {
+        // Update open modal only once processing finishes (avoid re-fetching details every 3s)
+        const currentSelected = selectedReelRef.current;
+        if (currentSelected && currentSelected.status === 'processing') {
           const fresh = updated.find(
-            (r) => (r.id || r._id) === (selectedReel.id || selectedReel._id)
+            (r) => (r.id || r._id) === (currentSelected.id || currentSelected._id)
           );
-          if (fresh) setSelectedReel(fresh);
+          if (fresh && fresh.status !== 'processing') {
+            setSelectedReel(fresh);
+          }
         }
       } catch (err) {
         console.error('Polling error:', err);
@@ -105,7 +115,7 @@ export default function App() {
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [libraryReels, selectedReel]);
+  }, [hasProcessing]);
 
   // Toast helper
   const showToast = (type, message) => {
@@ -128,6 +138,7 @@ export default function App() {
         searchAbortRef.current.abort();
       }
       setSearchResults(null);
+      setIsSearchingApi(false);
       return;
     }
 
@@ -137,6 +148,7 @@ export default function App() {
       }
       const controller = new AbortController();
       searchAbortRef.current = controller;
+      setIsSearchingApi(true);
 
       try {
         const data = await searchReels(query, 12, controller.signal);
@@ -146,6 +158,10 @@ export default function App() {
           console.error('Search request error:', err);
           setSearchResults([]);
           showToast('error', 'Search failed. Please try again.');
+        }
+      } finally {
+        if (searchAbortRef.current === controller) {
+          setIsSearchingApi(false);
         }
       }
     }, 400);
@@ -293,6 +309,7 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSearchClear={() => setSearchQuery('')}
+        isSearching={isSearchingApi}
       />
 
       {/* Main Content */}

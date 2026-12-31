@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 
-export default function SearchBar({ value, onChange, onClear }) {
+export default function SearchBar({ value, onChange, onClear, isSearching }) {
   const inputRef = useRef(null);
 
   const handleClear = () => {
@@ -35,7 +35,17 @@ export default function SearchBar({ value, onChange, onClear }) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
-      {value ? (
+      {isSearching ? (
+        <div
+          className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-zinc-400"
+          aria-label="Searching"
+        >
+          <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+        </div>
+      ) : value ? (
         <button
           className="absolute inset-y-0 right-0 pr-3 flex items-center text-zinc-400 hover:text-zinc-600 cursor-pointer"
           id="clearSearchBtn"
